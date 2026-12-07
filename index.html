@@ -420,9 +420,15 @@ main#main:has(#pages.t-textsel) { touch-action: pan-x pan-y; -webkit-user-select
 #touchBar button:disabled { opacity: .35; }
 #touchBar button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 #touchBar .tb-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--border); }
-#touchBar.collapsed > :not(#tbToggle) { display: none; }
 #touchBar #tbToggle { min-width: 36px; font-size: 16px; }
-#touchBar.collapsed #tbToggle { padding: 0 14px; font-size: 14px; }
+/* しまったときは、下のバー（ページ番号の列）の右端に小さく置く。図面の上には何も残さない */
+#touchBar.collapsed { display: none; }
+#status { position: relative; }
+#status #tbToggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); height: 28px; width: 48px; padding: 0;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); font-size: 17px; line-height: 1; cursor: pointer; }
+#status #tbToggle[hidden] { display: none; }
+#status:has(#tbToggle) { min-height: 34px; }
+#status:has(#tbToggle) #statusRight { margin-right: 52px; }
 /* 縦向きでも全部のボタンが見えるように、入りきらない分は2段目へ */
 #touchBar { width: max-content; flex-wrap: wrap; justify-content: center; }
 #saveDlg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 55; padding: 16px; }
@@ -6479,7 +6485,7 @@ initEngine().then(engineReady);
   window.addEventListener('click', e => {
     if (performance.now() < G.blockClickUntil) { stop(e); return; }
     // 「直交」などを押してあるときは、ボタンのクリックも Shift 等を押しながらのクリックとして扱う（例：外気床チェッカーの設定）
-    if (!(e.target.closest && e.target.closest('#touchBar'))) applyMods(e);
+    if (!(e.target.closest && e.target.closest('#touchBar, #tbToggle'))) applyMods(e);
   }, true);
   // iPad が自分で出すダブルクリック・右クリック（長押し）は使わない（アプリが作ったものだけ使う）
   for (const t of ['dblclick', 'contextmenu'])
@@ -6529,7 +6535,10 @@ initEngine().then(engineReady);
     bar.hidden = !pages.length;
     // 以前の版の「collapsed」は使わない（しまうと戻せなくなる不具合があったため、更新後は出した状態から始める）
     bar.classList.toggle('collapsed', !!touchUI.folded);
-    B.fold.textContent = touchUI.folded ? '≡ ボタンを出す' : '›';
+    B.fold.textContent = touchUI.folded ? '≡' : '›';
+    B.fold.hidden = !pages.length;
+    const home = touchUI.folded ? $('#status') : bar;
+    if (B.fold.parentElement !== home) { if (touchUI.folded) home.append(B.fold); else home.prepend(B.fold); }
     B.undo.disabled = !undoStack.length;
     B.redo.disabled = !redoStack.length;
     B.del.disabled = B.copy.disabled = !selected;
