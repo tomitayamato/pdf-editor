@@ -6296,6 +6296,44 @@ initEngine().then(engineReady);
     } else G.lastTap = { t: now, x: e.clientX, y: e.clientY };
   }
 
+  // ---- ペンの手ぶれ補正 ----
+  // ・触れた位置と、途中で止めた位置に固定し、そこから R px 以上動かすまでは動かない（震えを無視）
+  // ・R px を超えたら、ペン先にそのまま付いていく（遅れやずれは残らない）
+  // ・離す瞬間の小さなずれは、離す直前の位置に戻す
+  // 手書き（ペン・マーカー）は線の形が変わるので対象外
+  const STEADY = [['切', 0], ['中', 12], ['強', 22]];
+  const steadyLv = () => STEADY[touchUI.steady] ? touchUI.steady : 1;
+  const STILL_PX = 4, STILL_MS = 150, LIFT_MS = 50;
+  function steadyStart(e) {
+    const R = STEADY[steadyLv()][1], P = [e.clientX, e.clientY];
+    G.steady = R && onAnn(e.target) && !['pen', 'hl', 'hand', 'textsel'].includes(tool)
+      ? { id: e.pointerId, R, lock: P, out: P, ref: P, refT: performance.now(), hist: [] } : null;
+  }
+  function steadyApply(e, up) {
+    const S = G.steady;
+    if (!S || S.id !== e.pointerId) return;
+    const now = performance.now(), P = [e.clientX, e.clientY];
+    if (!S.lock && now - S.refT > STILL_MS) S.lock = S.out;      // しばらく止まっていた
+    // 固定した位置も記録しておく（離す瞬間に固定が外れたとき、そこへ戻せるように）
+    if (S.lock) S.hist.push({ t: Math.min(now - 1, S.lastT || now - 1), p: S.lock, lock: true });
+    if (S.lock && dist(S.lock, P) > S.R) { S.lock = null; S.ref = P; S.refT = now; }
+    if (S.lock) S.out = S.lock;
+    else {
+      if (dist(S.ref, P) > STILL_PX) { S.ref = P; S.refT = now; }
+      S.out = P;
+      if (up) {
+        // 離す少し前にいた位置。止めていた位置からなら、大きめのずれでも戻す
+        const before = S.hist.filter(h => now - h.t >= LIFT_MS).pop();
+        if (before && dist(before.p, P) <= S.R * (before.lock ? 1.5 : 1)) S.out = before.p;
+      }
+    }
+    S.hist.push({ t: now, p: S.out, lock: !!S.lock });
+    if (S.hist.length > 60) S.hist.splice(0, S.hist.length - 60);
+    S.lastT = now;
+    Object.defineProperty(e, 'clientX', { value: S.out[0] });
+    Object.defineProperty(e, 'clientY', { value: S.out[1] });
+  }
+
   function autoPencil() {
     if (touchUI.pencilAsked) return;
     touchUI.pencilAsked = true; touchUI.pencil = true; saveTouchUI(); updateTouchBar();
@@ -6312,6 +6350,7 @@ initEngine().then(engineReady);
       applyMods(e);
       G.penDown = { ...copyOf(e), t: performance.now() };
       armLongPress(G.penDown, 'pen');
+      steadyStart(e);
       return;   // ペンはそのままツールへ
     }
     // 新しく1本目の指が触れた：前の操作の「指を離した」を受け取りそこねていたら、ここで片付ける
@@ -6350,6 +6389,7 @@ initEngine().then(engineReady);
     if (e.pointerType === 'mouse') { applyMods(e); return; }
     if (e.pointerType === 'pen') {
       if (G.lpDone === e.pointerId) { stop(e); return; }
+      steadyApply(e);
       checkLongPressMove(e);
       applyMods(e);
       return;
@@ -6385,6 +6425,13 @@ initEngine().then(engineReady);
       }
       clearLongPress();
       applyMods(e);
+      if (G.steady && G.steady.id === e.pointerId) {
+        const was = G.steady.out;
+        steadyApply(e, true);
+        // 枠・大きさの変更などは「最後に動いた位置」で決まるので、補正した位置を先に伝える
+        if (G.penDown && dist(was, [e.clientX, e.clientY]) > 0) G.penDown.target.dispatchEvent(makePointer('pointermove', copyOf(e)));
+        G.steady = null;
+      }
       if (e.type === 'pointerup') detectDoubleTap(e, G.penDown);
       G.penDown = null;
       return;
@@ -6468,7 +6515,11 @@ initEngine().then(engineReady);
     btn('finger', '指:<br>描く', () => {
       touchUI.pencil = !touchUI.pencil; touchUI.pencilAsked = true; saveTouchUI(); updateTouchBar();
       toast(touchUI.pencil ? '指はスクロール専用（書き込みは Apple Pencil で）' : '指でも書き込みます（スクロールは2本指で）');
-    }, '指で書き込むか、指はスクロールだけにするか'));
+    }, '指で書き込むか、指はスクロールだけにするか'),
+    btn('steady', '', () => {
+      touchUI.steady = (steadyLv() + 1) % STEADY.length; saveTouchUI(); updateTouchBar();
+      toast(['手ぶれ補正なし：ペン先の動きをそのまま使います', '手ぶれ補正 中：止めた位置からの小さなずれを無視します', '手ぶれ補正 強：大きめのずれも無視します'][touchUI.steady]);
+    }, 'ペンの手ぶれ補正（切・中・強）'));
   document.body.append(bar);
   function updateTouchBar() {
     bar.hidden = !pages.length;
@@ -6481,6 +6532,8 @@ initEngine().then(engineReady);
     for (const m of ['shift', 'ctrl', 'alt']) B[m].classList.toggle('on', vmods[m]);
     B.finger.innerHTML = touchUI.pencil ? '指:<br>移動' : '指:<br>描く';
     B.finger.classList.toggle('on', !!touchUI.pencil);
+    B.steady.innerHTML = '手ぶれ<br>補正:' + STEADY[steadyLv()][0];
+    B.steady.classList.toggle('on', steadyLv() > 0);
   }
   const ub = updateButtons;
   updateButtons = function () { ub.apply(this, arguments); updateTouchBar(); };
