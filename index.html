@@ -421,7 +421,10 @@ main#main:has(#pages.t-textsel) { touch-action: pan-x pan-y; -webkit-user-select
 #touchBar button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 #touchBar .tb-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--border); }
 #touchBar.collapsed > :not(#tbToggle) { display: none; }
-#tbToggle { min-width: 36px !important; font-size: 16px !important; }
+#touchBar #tbToggle { min-width: 36px; font-size: 16px; }
+#touchBar.collapsed #tbToggle { padding: 0 14px; font-size: 14px; }
+/* 縦向きでも全部のボタンが見えるように、入りきらない分は2段目へ */
+#touchBar { width: max-content; flex-wrap: wrap; justify-content: center; }
 #saveDlg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 55; padding: 16px; }
 #saveDlg .mbox { background: var(--panel); border-radius: 14px; box-shadow: var(--shadow); padding: 20px 22px; width: 420px; max-width: 100%; }
 #saveDlg h2 { font-size: 17px; margin: 0 0 6px; }
@@ -6498,7 +6501,7 @@ initEngine().then(engineReady);
   const sep = () => el('div', { class: 'tb-sep' });
   const toggleMod = m => { vmods[m] = !vmods[m]; updateTouchBar(); };
   const bar = el('div', { id: 'touchBar', hidden: '' },
-    btn('fold', '≡', () => { touchUI.collapsed = !touchUI.collapsed; saveTouchUI(); updateTouchBar(); }, 'ボタンをしまう／出す'),
+    btn('fold', '≡', () => { touchUI.folded = !touchUI.folded; saveTouchUI(); updateTouchBar(); }, 'ボタンをしまう／出す'),
     btn('select', '選択', () => setTool('select'), '選択ツールに戻る（Esc の代わり）'),
     btn('undo', '元に<br>戻す', () => undo()),
     btn('redo', 'やり<br>直し', () => redo()),
@@ -6520,11 +6523,13 @@ initEngine().then(engineReady);
       touchUI.steady = (steadyLv() + 1) % STEADY.length; saveTouchUI(); updateTouchBar();
       toast(['手ぶれ補正なし：ペン先の動きをそのまま使います', '手ぶれ補正 中：止めた位置からの小さなずれを無視します', '手ぶれ補正 強：大きめのずれも無視します'][touchUI.steady]);
     }, 'ペンの手ぶれ補正（切・中・強）'));
+  B.fold.id = 'tbToggle';
   document.body.append(bar);
   function updateTouchBar() {
     bar.hidden = !pages.length;
-    bar.classList.toggle('collapsed', !!touchUI.collapsed);
-    B.fold.textContent = touchUI.collapsed ? '≡' : '›';
+    // 以前の版の「collapsed」は使わない（しまうと戻せなくなる不具合があったため、更新後は出した状態から始める）
+    bar.classList.toggle('collapsed', !!touchUI.folded);
+    B.fold.textContent = touchUI.folded ? '≡ ボタンを出す' : '›';
     B.undo.disabled = !undoStack.length;
     B.redo.disabled = !redoStack.length;
     B.del.disabled = B.copy.disabled = !selected;
